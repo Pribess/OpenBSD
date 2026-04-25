@@ -36,6 +36,7 @@
 
 #define NVME_PCI_BAR		0x10
 #define NVME_PCI_INTERFACE	0x02
+#define NVME_PCI_APPLE_ANS2_IOSQE_SIZE	128
 
 struct nvme_pci_softc {
 	struct nvme_softc	psc_nvme;
@@ -67,7 +68,8 @@ nvme_pci_match(struct device *parent, void *match, void *aux)
 
 	if (PCI_VENDOR(pa->pa_id) == PCI_VENDOR_APPLE &&
 	    (PCI_PRODUCT(pa->pa_id) == PCI_PRODUCT_APPLE_NVME1 ||
-	    PCI_PRODUCT(pa->pa_id) == PCI_PRODUCT_APPLE_NVME2))
+	    PCI_PRODUCT(pa->pa_id) == PCI_PRODUCT_APPLE_NVME2 ||
+	    PCI_PRODUCT(pa->pa_id) == PCI_PRODUCT_APPLE_NVME3))
 	    	return (1);
 
 	return (0);
@@ -85,6 +87,9 @@ nvme_pci_attach(struct device *parent, struct device *self, void *aux)
 
 	psc->psc_pc = pa->pa_pc;
 	sc->sc_dmat = pa->pa_dmat;
+	if (PCI_VENDOR(pa->pa_id) == PCI_VENDOR_APPLE &&
+	    PCI_PRODUCT(pa->pa_id) == PCI_PRODUCT_APPLE_NVME3)
+		sc->sc_iosqe_size = NVME_PCI_APPLE_ANS2_IOSQE_SIZE;
 
 	printf(": ");
 

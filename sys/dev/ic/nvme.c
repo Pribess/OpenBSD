@@ -1090,20 +1090,20 @@ void
 nvme_q_submit(struct nvme_softc *sc, struct nvme_queue *q, struct nvme_ccb *ccb,
     void (*fill)(struct nvme_softc *, struct nvme_ccb *, void *))
 {
-	struct nvme_sqe *sqe = NVME_DMA_KVA(q->q_sq_dmamem);
+	caddr_t sq = NVME_DMA_KVA(q->q_sq_dmamem);
+	struct nvme_sqe *sqe;
 	u_int32_t tail;
 
 	tail = sc->sc_ops->op_sq_enter(sc, q, ccb);
-
-	sqe += tail;
+	sqe = (struct nvme_sqe *)(sq + q->q_sqe_size * tail);
 
 	bus_dmamap_sync(sc->sc_dmat, NVME_DMA_MAP(q->q_sq_dmamem),
-	    sizeof(*sqe) * tail, sizeof(*sqe), BUS_DMASYNC_POSTWRITE);
-	memset(sqe, 0, sizeof(*sqe));
+	    q->q_sqe_size * tail, q->q_sqe_size, BUS_DMASYNC_POSTWRITE);
+	memset(sqe, 0, q->q_sqe_size);
 	(*fill)(sc, ccb, sqe);
 	sqe->cid = ccb->ccb_id;
 	bus_dmamap_sync(sc->sc_dmat, NVME_DMA_MAP(q->q_sq_dmamem),
-	    sizeof(*sqe) * tail, sizeof(*sqe), BUS_DMASYNC_PREWRITE);
+	    q->q_sqe_size * tail, q->q_sqe_size, BUS_DMASYNC_PREWRITE);
 
 	sc->sc_ops->op_sq_leave(sc, q, ccb);
 }
@@ -1493,9 +1493,13 @@ nvme_q_alloc(struct nvme_softc *sc, u_int16_t id, u_int entries, u_int dstrd)
 	q = malloc(sizeof(*q), M_DEVBUF, M_WAITOK | M_CANFAIL);
 	if (q == NULL)
 		return (NULL);
+	if (id == NVME_ADMIN_Q || sc->sc_iosqe_size == 0)
+		q->q_sqe_size = sizeof(struct nvme_sqe);
+	else
+		q->q_sqe_size = sc->sc_iosqe_size;
 
 	q->q_sq_dmamem = nvme_dmamem_alloc(sc,
-	    sizeof(struct nvme_sqe) * entries);
+	    q->q_sqe_size * entries);
 	if (q->q_sq_dmamem == NULL)
 		goto free;
 
@@ -1661,7 +1665,8 @@ int
 nvme_hibernate_admin_cmd(struct nvme_softc *sc, struct nvme_sqe *sqe,
     struct nvme_cqe *cqe, int cid)
 {
-	struct nvme_sqe *asqe = NVME_DMA_KVA(sc->sc_admin_q->q_sq_dmamem);
+	caddr_t asq = NVME_DMA_KVA(sc->sc_admin_q->q_sq_dmamem);
+	struct nvme_sqe *asqe;
 	struct nvme_cqe *acqe = NVME_DMA_KVA(sc->sc_admin_q->q_cq_dmamem);
 	struct nvme_queue *q = sc->sc_admin_q;
 	int tail;
@@ -1669,14 +1674,14 @@ nvme_hibernate_admin_cmd(struct nvme_softc *sc, struct nvme_sqe *sqe,
 
 	/* submit command */
 	tail = sc->sc_ops->op_sq_enter_locked(sc, q, /* XXX ccb */ NULL);
-
-	asqe += tail;
+	asqe = (struct nvme_sqe *)(asq + q->q_sqe_size * tail);
 	bus_dmamap_sync(sc->sc_dmat, NVME_DMA_MAP(q->q_sq_dmamem),
-	    sizeof(*sqe) * tail, sizeof(*sqe), BUS_DMASYNC_POSTWRITE);
+	    q->q_sqe_size * tail, q->q_sqe_size, BUS_DMASYNC_POSTWRITE);
+	memset(asqe, 0, q->q_sqe_size);
 	*asqe = *sqe;
 	asqe->cid = cid;
 	bus_dmamap_sync(sc->sc_dmat, NVME_DMA_MAP(q->q_sq_dmamem),
-	    sizeof(*sqe) * tail, sizeof(*sqe), BUS_DMASYNC_PREWRITE);
+	    q->q_sqe_size * tail, q->q_sqe_size, BUS_DMASYNC_PREWRITE);
 
 	sc->sc_ops->op_sq_leave_locked(sc, q, /* XXX ccb */ NULL);
 
@@ -1764,7 +1769,7 @@ nvme_hibernate_io(dev_t dev, daddr_t blkno, vaddr_t addr, size_t size,
 		memset(NVME_DMA_KVA(my->sc->sc_hib_q->q_cq_dmamem), 0,
 		    my->sc->sc_hib_q->q_entries * sizeof(struct nvme_cqe));
 		memset(NVME_DMA_KVA(my->sc->sc_hib_q->q_sq_dmamem), 0,
-		    my->sc->sc_hib_q->q_entries * sizeof(struct nvme_sqe));
+		    my->sc->sc_hib_q->q_entries * my->sc->sc_hib_q->q_sqe_size);
 
 		my->sq_tail = 0;
 		my->cq_head = 0;
@@ -1802,12 +1807,13 @@ nvme_hibernate_io(dev_t dev, daddr_t blkno, vaddr_t addr, size_t size,
 	if (blkno + (size / DEV_BSIZE) > my->psize)
 		return E2BIG;
 
-	isqe = NVME_DMA_KVA(my->sc->sc_hib_q->q_sq_dmamem);
-	isqe += my->sq_tail;
+	isqe = (struct nvme_sqe_io *)((caddr_t)
+	    NVME_DMA_KVA(my->sc->sc_hib_q->q_sq_dmamem) +
+	    my->sc->sc_hib_q->q_sqe_size * my->sq_tail);
 	if (++my->sq_tail == my->sc->sc_hib_q->q_entries)
 		my->sq_tail = 0;
 
-	memset(isqe, 0, sizeof(*isqe));
+	memset(isqe, 0, my->sc->sc_hib_q->q_sqe_size);
 	isqe->opcode = NVM_CMD_WRITE;
 	htolem32(&isqe->nsid, my->nsid);
 

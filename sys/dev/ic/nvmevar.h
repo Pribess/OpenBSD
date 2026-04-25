@@ -59,6 +59,7 @@ struct nvme_queue {
 	struct nvme_dmamem	*q_sq_dmamem;
 	struct nvme_dmamem	*q_cq_dmamem;
 	struct nvme_dmamem	*q_nvmmu_dmamem; /* for aplns(4) */
+	size_t			q_sqe_size;
 	bus_size_t 		q_sqtdbl; /* submission queue tail doorbell */
 	bus_size_t 		q_cqhdbl; /* completion queue head doorbell */
 	u_int16_t		q_id;
@@ -111,6 +112,7 @@ struct nvme_softc {
 	size_t			sc_mdts;
 	u_int			sc_max_prpl;
 	u_int			sc_dstrd;
+	size_t			sc_iosqe_size;
 
 	struct nvm_identify_controller
 				sc_identify;
