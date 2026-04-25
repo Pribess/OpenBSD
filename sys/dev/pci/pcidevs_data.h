@@ -3048,6 +3048,10 @@ static const struct pci_known_product pci_known_products[] = {
 	    "NVMe",
 	},
 	{
+	    PCI_VENDOR_APPLE, PCI_PRODUCT_APPLE_NVME3,
+	    "NVMe",
+	},
+	{
 	    PCI_VENDOR_AQUANTIA, PCI_PRODUCT_AQUANTIA_AQC100,
 	    "AQC100",
 	},
